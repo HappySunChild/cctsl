@@ -124,13 +124,28 @@ local CLASS = {
 	---This function should only be called when it's absolutely necessary, as it's rather slow to gather all of the items from every
 	---inventory in the network (especially large ones).
 	---@param self cctsl.ItemNetwork
-	sync = function(self)
+	sync_all = function(self)
 		for _, inventory in next, self.tracked_inventories do
 			local remote = inventory.remote
 
 			inventory.items = remote.list()
 			inventory.slot_count = remote.size()
 		end
+	end,
+	---Syncs one inventory connected to the network.
+	---@param self cctsl.ItemNetwork
+	---@param inv_name string
+	sync_single = function(self, inv_name)
+		local inv = self.tracked_inventories[inv_name]
+
+		if inv == nil then
+			error(UNKNOWN_INVENTORY:format(inv_name), 2)
+		end
+
+		local remote = inv.remote
+
+		inv.items = remote.list()
+		inv.slot_count = remote.size()
 	end,
 
 	---Returns the total size (slots) of the network.
