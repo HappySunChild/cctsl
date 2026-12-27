@@ -28,7 +28,7 @@ local TURTLE_COMPAT = {
 	getItemLimit = function(slot)
 		return turtle.getItemSpace(slot) + turtle.getItemCount(slot)
 	end,
-		getItemDetail = turtle and turtle.getItemDetail or nil,
+		getItemDetail = turtle.getItemDetail,
 	}
 
 	internal_get_inventory = function(inv_name)
