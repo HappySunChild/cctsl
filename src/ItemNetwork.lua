@@ -16,39 +16,39 @@ local internal_get_inventory ---@type fun(inv_name: string): cc.peripheral.Inven
 if turtle ~= nil then
 	local LOCAL_NETWORK_NAME = assert(peripheral.find("modem")).getNameLocal()
 
----@type cc.peripheral.Inventory
-local TURTLE_COMPAT = {
-	---@return table<integer, cc.types.items.BasicItemStackDetails?>
-	list = function()
-		local items = {}
+	---@type cc.peripheral.Inventory
+	local TURTLE_COMPAT = {
+		---@return table<integer, cc.types.items.BasicItemStackDetails?>
+		list = function()
+			local items = {}
 
-		for slot = 1, 16 do
-			items[slot] = turtle.getItemDetail(slot)
-		end
+			for slot = 1, 16 do
+				items[slot] = turtle.getItemDetail(slot)
+			end
 
-		return items
-	end,
-	---@return integer
-	size = function()
-		return 16
-	end,
-	---@param slot integer
-	---@return integer
-	getItemLimit = function(slot)
-		return turtle.getItemSpace(slot) + turtle.getItemCount(slot)
-	end,
+			return items
+		end,
+		---@return integer
+		size = function()
+			return 16
+		end,
+		---@param slot integer
+		---@return integer
+		getItemLimit = function(slot)
+			return turtle.getItemSpace(slot) + turtle.getItemCount(slot)
+		end,
 		getItemDetail = turtle.getItemDetail,
 	}
 
 	internal_get_inventory = function(inv_name)
 		if inv_name == LOCAL_NETWORK_NAME then
-		return TURTLE_COMPAT
-	end
+			return TURTLE_COMPAT
+		end
 
 		local wrapped_inv = peripheral.wrap(inv_name)
 
 		if wrapped_inv == nil then
-		error(UNKNOWN_PERIPHERAL:format(inv_name), 2)
+			error(UNKNOWN_PERIPHERAL:format(inv_name), 2)
 		elseif wrapped_inv.list == nil or wrapped_inv.size == nil then
 			error(INVALID_INVENTORY:format(inv_name), 2)
 		end
@@ -62,8 +62,8 @@ else
 		if wrapped_inv == nil then
 			error(UNKNOWN_PERIPHERAL:format(inv_name), 2)
 		elseif wrapped_inv.list == nil or wrapped_inv.size == nil then
-		error(INVALID_INVENTORY:format(inv_name), 2)
-	end
+			error(INVALID_INVENTORY:format(inv_name), 2)
+		end
 
 		return wrapped_inv
 	end
@@ -74,7 +74,7 @@ local function default_item_sort(a, b)
 	return a.count > b.count
 end
 
----An object that tracks inventories and handles item logistics.
+---An object that tracks inventories and handles inventory syncing, item logistics and querying.
 ---@class cctsl.ItemNetwork
 ---@field tracked_inventories table<string, cctsl.types.Inventory>
 local CLASS = {
@@ -86,7 +86,7 @@ local CLASS = {
 			name = inv_name,
 			remote = internal_get_inventory(inv_name),
 			items = {},
-			slot_count = -1,
+			slot_count = 0,
 		}
 	end,
 	---Adds multiple inventories to the network at once.
@@ -99,7 +99,7 @@ local CLASS = {
 				name = inv_name,
 				remote = internal_get_inventory(inv_name),
 				items = {},
-				slot_count = -1,
+				slot_count = 0,
 			}
 		end
 	end,
@@ -130,23 +130,61 @@ local CLASS = {
 		return inventories
 	end,
 
-	---Syncs the inventories connected to the network (updating items and inventory sizes).
+	--------- SYNCING METHODS ---------
+
+	---Syncs all inventories being tracked by the network all at once.
 	---
-	---This function should only be called when it's absolutely necessary, as it's rather slow to gather all of the items from every
-	---inventory in the network (especially large ones).
+	---Use [`resync_these`](lua://cctsl.ItemNetwork.resync_these) to sync a set of inventories.<br/>
+	---Use [`resync_single`](lua://cctsl.ItemNetwork.resync_single) to sync on inventory.
 	---@param self cctsl.ItemNetwork
-	sync_all = function(self)
+	resync_all = function(self)
+		local tasks = {}
+
 		for _, inventory in next, self.tracked_inventories do
 			local remote = inventory.remote
 
-			inventory.items = remote.list()
-			inventory.slot_count = remote.size()
+			table.insert(tasks, function()
+				inventory.items = remote.list()
+			end)
+			table.insert(tasks, function()
+				inventory.slot_count = remote.size()
+			end)
 		end
+
+		parallel.waitForAll(table.unpack(tasks))
 	end,
-	---Syncs one inventory connected to the network.
+	---Syncs only the specified inventories all at once.
+	---
+	---Use [`resync_all`](lua://cctsl.ItemNetwork.resync_all) to sync all tracked inventories.<br/>
+	---Use [`resync_single`](lua://cctsl.ItemNetwork.resync_single) to sync one inventory.
+	---@param self cctsl.ItemNetwork
+	---@param inv_names string[]
+	resync_these = function(self, inv_names)
+		local tasks = {}
+
+		for _, name in next, inv_names do
+			local inv = self.tracked_inventories[name]
+
+			if inv == nil then
+				error(UNKNOWN_INVENTORY:format(name))
+			end
+
+			local remote = inv.remote
+
+			table.insert(tasks, function()
+				inv.items = remote.list()
+			end)
+			table.insert(tasks, function()
+				inv.slot_count = remote.size()
+			end)
+		end
+
+		parallel.waitForAll(table.unpack(tasks))
+	end,
+	---Syncs the specified inventory.
 	---@param self cctsl.ItemNetwork
 	---@param inv_name string
-	sync_single = function(self, inv_name)
+	resync_single = function(self, inv_name)
 		local inv = self.tracked_inventories[inv_name]
 
 		if inv == nil then
@@ -154,10 +192,11 @@ local CLASS = {
 		end
 
 		local remote = inv.remote
-
 		inv.items = remote.list()
 		inv.slot_count = remote.size()
 	end,
+
+	--------- QUERYING METHODS ---------
 
 	---Returns the total size (slots) of the network.
 	---@param self cctsl.ItemNetwork
@@ -208,12 +247,16 @@ local CLASS = {
 
 		return sorted_output
 	end,
-
 	---Returns an iterator for each occurance of an item in the network.
 	---
-	---Example usage:
+	---## Example
 	---```lua
-	---for inv, slot, item in network:iter_items(function(item) return item.name == "minecraft:torch" end) do
+	----- using a custom filter
+	---for inv, slot, item in net:iter_items(function(item) return item.name == "minecraft:torch" end) do
+	---	print(inv, slot, item.count)
+	---end
+	----- using a provided filter constructor
+	---for inv, slot, item in net:iter_items(filters.with_name("minecraft:torch")) do
 	---	print(inv, slot, item.count)
 	---end
 	---```
@@ -242,6 +285,8 @@ local CLASS = {
 			return nil, nil, nil
 		end
 	end,
+
+	--------- LOGISTICS METHODS ---------
 
 	---Pulls items from one inventory into another.
 	---@param self cctsl.ItemNetwork
@@ -277,7 +322,6 @@ local CLASS = {
 
 		return from_inventory.remote.pushItems(inv_to, slot_from, count, slot_to)
 	end,
-
 	---Imports an item stack into the network from an external inventory, at the specified slot.
 	---@param self cctsl.ItemNetwork
 	---@param inv_from string name of external inventory to pull from
@@ -319,7 +363,6 @@ local CLASS = {
 
 		return total_transferred
 	end,
-
 	---Imports all items into the network from an external inventory that pass the specified filter.
 	---@param self cctsl.ItemNetwork
 	---@param inv_from string name of external inventory to import from
@@ -329,9 +372,9 @@ local CLASS = {
 	import_from = function(self, inv_from, filter, count)
 		local total_transferred = 0
 
-		local inventory = internal_get_inventory(inv_from)
+		local external_inv = internal_get_inventory(inv_from)
 
-		for slot, item in next, inventory.list() do
+		for slot, item in next, external_inv.list() do
 			if filter(item, inv_from, slot) then
 				local remaining = count ~= nil and count - total_transferred or item.count
 				local transferred = self:import_from_slot(inv_from, slot, math.min(remaining, item.count))
@@ -342,7 +385,6 @@ local CLASS = {
 
 		return total_transferred
 	end,
-
 	---Exports the specified item from the system into an external inventory.
 	---@param self cctsl.ItemNetwork
 	---@param inv_to string name of external inventory to export to
