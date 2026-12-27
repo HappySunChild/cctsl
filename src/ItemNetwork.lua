@@ -2,6 +2,11 @@ local UNKNOWN_INVENTORY = 'Unable to find inventory "%s", is it being tracked?'
 local UNKNOWN_PERIPHERAL = 'Unable to find peripheral "%s"'
 local INVALID_INVENTORY = 'Peripheral "%s" is not a valid inventory!'
 
+local internal_get_inventory ---@type fun(inv_name: string): cc.peripheral.Inventory
+
+if turtle ~= nil then
+	local LOCAL_NETWORK_NAME = assert(peripheral.find("modem")).getNameLocal()
+
 ---@type cc.peripheral.Inventory
 local TURTLE_COMPAT = {
 	---@return table<integer, cc.types.items.BasicItemStackDetails?>
@@ -23,39 +28,36 @@ local TURTLE_COMPAT = {
 	getItemLimit = function(slot)
 		return turtle.getItemSpace(slot) + turtle.getItemCount(slot)
 	end,
-	getItemDetail = turtle.getItemDetail,
-}
+		getItemDetail = turtle and turtle.getItemDetail or nil,
+	}
 
-local _THIS_COMPUTER = assert(peripheral.find("modem"), "No modem connected to computer!").getNameLocal()
-
----@alias cctsl.types.ItemFilter fun(item: cc.types.items.BasicItemStackDetails, inv_name: string, slot: number): boolean
----@alias cctsl.types.ItemSorter fun(a: cc.types.items.BasicItemStackDetails, b: cc.types.items.BasicItemStackDetails): boolean
-
----@class cctsl.types.Inventory
----@field name string
----@field remote cc.peripheral.Inventory
----@field items cc.types.items.BasicItemStackDetails[]
----@field slot_count integer
-
----@param inv_name string
----@return cc.peripheral.Inventory
-local function internal_get_inventory(inv_name)
-	-- if we're trying to get ourselves and we're a turtle, then return the inventory-like interface for the turtle
-	if turtle ~= nil and inv_name == _THIS_COMPUTER then
+	internal_get_inventory = function(inv_name)
+		if inv_name == LOCAL_NETWORK_NAME then
 		return TURTLE_COMPAT
 	end
 
-	local inventory = peripheral.wrap(inv_name)
+		local wrapped_inv = peripheral.wrap(inv_name)
 
-	if inventory == nil then
+		if wrapped_inv == nil then
 		error(UNKNOWN_PERIPHERAL:format(inv_name), 2)
-	end
+		elseif wrapped_inv.list == nil or wrapped_inv.size == nil then
+			error(INVALID_INVENTORY:format(inv_name), 2)
+		end
 
-	if inventory.list == nil then
+		return wrapped_inv
+	end
+else
+	internal_get_inventory = function(inv_name)
+		local wrapped_inv = peripheral.wrap(inv_name)
+
+		if wrapped_inv == nil then
+			error(UNKNOWN_PERIPHERAL:format(inv_name), 2)
+		elseif wrapped_inv.list == nil or wrapped_inv.size == nil then
 		error(INVALID_INVENTORY:format(inv_name), 2)
 	end
 
-	return inventory
+		return wrapped_inv
+	end
 end
 
 ---@type cctsl.types.ItemSorter
