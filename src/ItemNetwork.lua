@@ -1,3 +1,12 @@
+---@alias cctsl.types.ItemFilter fun(item: cc.types.items.BasicItemStackDetails, inv_name: string, slot: number): boolean
+---@alias cctsl.types.ItemSorter fun(a: cc.types.items.BasicItemStackDetails, b: cc.types.items.BasicItemStackDetails): boolean
+
+---@class cctsl.types.Inventory
+---@field name string
+---@field remote cc.peripheral.Inventory
+---@field items cc.types.items.BasicItemStackDetails[]
+---@field slot_count integer
+
 local UNKNOWN_INVENTORY = 'Unable to find inventory "%s", is it being tracked?'
 local UNKNOWN_PERIPHERAL = 'Unable to find peripheral "%s"'
 local INVALID_INVENTORY = 'Peripheral "%s" is not a valid inventory!'
