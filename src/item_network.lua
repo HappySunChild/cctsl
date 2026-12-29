@@ -269,7 +269,7 @@ local CLASS = {
 	---end
 	---```
 	---@param self cctsl.ItemNetwork
-	---@param filter cctsl.types.item_filter function to determine what items are yielded
+	---@param filter cctsl.types.item_filter?
 	---@return fun(): string?, number?, cc.basic_item_stack_details?
 	iterate_all_items = function(self, filter)
 		local previous_inventory = nil
@@ -280,7 +280,7 @@ local CLASS = {
 				for slot, item in next, inv.items, previous_slot do
 					previous_slot = slot
 
-					if filter(item, inv_name, slot) then
+					if filter == nil or filter(item, inv_name, slot) then
 						return inv_name, slot, item
 					end
 				end
@@ -296,7 +296,7 @@ local CLASS = {
 	---Returns an iterator for reach occurance of an item in an inventory.
 	---@param self cctsl.ItemNetwork
 	---@param inventory_name string
-	---@param filter cctsl.types.item_filter
+	---@param filter cctsl.types.item_filter?
 	---@return fun(): number?, cc.basic_item_stack_details?
 	iterate_inventory_items = function(self, inventory_name, filter)
 		local inventory = self.tracked_inventories[inventory_name]
@@ -306,7 +306,7 @@ local CLASS = {
 			for slot, item in next, inventory.items, previous_slot do
 				previous_slot = slot
 
-				if filter(item, inventory.name, slot) then
+				if filter == nil or filter(item, inventory_name, slot) then
 					return slot, item
 				end
 			end
