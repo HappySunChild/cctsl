@@ -74,9 +74,7 @@ local BATCHHANDLE_CLASS = {
 	---@param fn function
 	enqueue_custom = function(self, fn)
 		self.queue_size = self.queue_size + 1
-
-		local index = self.queue_size
-		self.queued_operations[index] = fn
+		self.queued_operations[self.queue_size] = fn
 	end,
 
 	--------- INVENTORY METHODS ---------
