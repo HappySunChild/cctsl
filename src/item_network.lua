@@ -2,6 +2,7 @@
 ---@field name string
 ---@field remote cc.peripheral.inventory
 ---@field items cc.basic_item_stack_details[]
+---@field detailed_items cc.item_stack_details[]
 ---@field slot_count number
 
 local UNKNOWN_INVENTORY = 'Unable to find inventory "%s", is it being tracked?'
@@ -9,8 +10,11 @@ local UNKNOWN_INVENTORY = 'Unable to find inventory "%s", is it being tracked?'
 local comparators = require("comparators")
 local default_item_comparator = comparators.quantity_descending
 
+local batching = require("batching")
+local make_batch_handle = batching.make_batch_handle
+
 local network_interface = require("network_interface")
-local get_inventory = network_interface.get_inventory
+local get_inventory, get_item_detail = network_interface.get_inventory, network_interface.get_item_detail
 
 ---An object that tracks inventories and handles inventory syncing, item logistics and querying.
 ---@class cctsl.ItemNetwork
@@ -26,6 +30,7 @@ local CLASS = {
 			name = inventory_name,
 			remote = get_inventory(inventory_name),
 			items = {},
+			detailed_items = {},
 			slot_count = 0,
 		}
 	end,
@@ -39,6 +44,7 @@ local CLASS = {
 				name = inv_name,
 				remote = get_inventory(inv_name),
 				items = {},
+				detailed_items = {},
 				slot_count = 0,
 			}
 		end
@@ -130,6 +136,73 @@ local CLASS = {
 		local remote = inventory.remote
 		inventory.items = remote.list()
 		inventory.slot_count = remote.size()
+	end,
+	---Syncs the detailed information of items within all inventories being tracked by the network at once.
+	---@param self cctsl.ItemNetwork
+	sync_all_detailed = function(self)
+		self:sync_all()
+
+		local handle = make_batch_handle()
+
+		for name, inventory in next, self.tracked_inventories do
+			local detailed_items = {}
+			inventory.detailed_items = detailed_items
+
+			for slot in next, inventory.items do
+				handle:enqueue_custom(function()
+					detailed_items[slot] = get_item_detail(name, slot)
+				end)
+			end
+		end
+
+		handle:dispatch()
+	end,
+	---Syncs the detailed information of items within only the specified inventories all at once.
+	---
+	---Use [`sync_all_detailed`](lua://cctsl.ItemNetwork.sync_all_detailed) to sync all tracked inventories.<br/>
+	---Use [`sync_inventory_detailed`](lua://cctsl.ItemNetwork.sync_inventory_detailed) to sync one inventory.
+	---@param self cctsl.ItemNetwork
+	---@param inventory_names string[]
+	sync_inventories_detailed = function(self, inventory_names)
+		self:sync_inventories(inventory_names)
+
+		local handle = make_batch_handle()
+
+		for _, name in ipairs(inventory_names) do
+			local detailed_items = {}
+
+			local inventory = self.tracked_inventories[name]
+			inventory.detailed_items = detailed_items
+
+			for slot in next, inventory.items do
+				handle:enqueue_custom(function()
+					detailed_items[slot] = get_item_detail(name, slot)
+				end)
+			end
+		end
+
+		handle:dispatch()
+	end,
+	---Syncs the detailed information of items within the specified inventory.
+	---@param self cctsl.ItemNetwork
+	---@param inventory_name string
+	sync_inventory_detailed = function(self, inventory_name)
+		self:sync_inventory(inventory_name)
+
+		local handle = make_batch_handle()
+
+		local detailed_items = {}
+
+		local inventory = self.tracked_inventories[inventory_name]
+		inventory.detailed_items = detailed_items
+
+		for slot in next, inventory.items do
+			handle:enqueue_custom(function()
+				detailed_items[slot] = get_item_detail(inventory_name, slot)
+			end)
+		end
+
+		handle:dispatch()
 	end,
 
 	--------- QUERYING METHODS ---------
