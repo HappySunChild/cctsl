@@ -16,8 +16,12 @@
 local DISPATCH_CHUNK_SIZE = 236
 
 local network_interface = require("network_interface")
-local pull_items, push_items, get_size, get_items =
-	network_interface.pull_items, network_interface.push_items, network_interface.get_size, network_interface.get_items
+local pull_items, push_items, get_size, get_items, get_item_detail =
+	network_interface.pull_items,
+	network_interface.push_items,
+	network_interface.get_size,
+	network_interface.get_items,
+	network_interface.get_item_detail
 local pull_fluid, push_fluid = network_interface.pull_fluid, network_interface.push_fluid
 
 ---@class cctsl.BatchHandle
@@ -174,6 +178,28 @@ local BATCHHANDLE_CLASS = {
 				type = "get-items",
 				value = get_items(inventory),
 				metadata = { inventory = inventory },
+			}
+		end
+
+		return index
+	end,
+
+	---Queues a `get-item-detail` operation to retrieve detailed information of an item at the specified inventory and slot.
+	---
+	---Returns the associated index of this operation within the batch results array.
+	---@param self cctsl.BatchHandle
+	---@param inventory string
+	---@param slot number
+	---@return number batch_result_index
+	get_item_detail = function(self, inventory, slot)
+		self.queue_size = self.queue_size + 1
+
+		local index = self.queue_size
+		self.queued_operations[index] = function()
+			self.operation_results[index] = {
+				type = "get-item-detail",
+				value = get_item_detail(inventory, slot),
+				metadata = { inventory = inventory, slot = slot },
 			}
 		end
 

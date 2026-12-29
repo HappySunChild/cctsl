@@ -46,6 +46,14 @@ local function get_items(inventory)
 	return peripheral.call(inventory, "list")
 end
 
+---Retrieves detailed information about the item in the specified inventory and slot.
+---@param inventory string
+---@param slot number
+---@return cc.item_stack_details
+local function get_item_detail(inventory, slot)
+	return peripheral.call(inventory, "getItemDetail", slot)
+end
+
 local get_inventory ---@type fun(inv_name: string): cc.peripheral.inventory
 
 if turtle ~= nil then
@@ -159,5 +167,6 @@ return {
 	pull_items = pull_items,
 	get_size = get_size,
 	get_items = get_items,
+	get_item_detail = get_item_detail,
 	get_inventory = get_inventory,
 }
