@@ -6,9 +6,6 @@
 
 local UNKNOWN_INVENTORY = 'Unable to find inventory "%s", is it being tracked?'
 
-local batching = require("batching")
-local make_batch_handle = batching.make_batch_handle
-
 local comparators = require("comparators")
 local default_item_comparator = comparators.quantity_descending
 
@@ -18,7 +15,6 @@ local get_inventory = network_interface.get_inventory
 ---An object that tracks inventories and handles inventory syncing, item logistics and querying.
 ---@class cctsl.ItemNetwork
 ---@field tracked_inventories table<string, cctsl.types.inventory>
----@field package cached_batch_handle cctsl.BatchHandle
 local CLASS = {
 	--------- TRACKING METHODS ---------
 
@@ -253,7 +249,6 @@ local METATABLE = { __index = CLASS }
 ---@return cctsl.ItemNetwork
 local function ItemNetwork(initial_inventories)
 	local new_storagesystem = setmetatable({
-		cached_batch_handle = make_batch_handle(),
 		tracked_inventories = {},
 	}, METATABLE)
 
