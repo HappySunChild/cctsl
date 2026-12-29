@@ -293,6 +293,43 @@ local CLASS = {
 			return nil, nil, nil
 		end
 	end,
+	---Returns an iterator for each occurance of a detailed item in the network. This allows for more advanced filtering.
+	---
+	---## Example
+	---```lua
+	----- using a custom filter
+	---for inv, slot, item in net:iterate_all_items_detailed(function(item) return item.tags["minecraft:logs"] == true end) do
+	---	print(inv, slot, item.count)
+	---end
+	----- using a provided filter constructor
+	---for inv, slot, item in net:iterate_all_items_detailed(filters.with_tag("minecraft:logs")) do
+	---	print(inv, slot, item.count)
+	---end
+	---```
+	---@param self cctsl.ItemNetwork
+	---@param filter cctsl.types.detailed_item_filter?
+	---@return fun(): string?, number?, cc.item_stack_details?
+	iterate_all_items_detailed = function(self, filter)
+		local previous_inventory = nil
+		local previous_slot = nil
+
+		return function()
+			for name, inventory in next, self.tracked_inventories, previous_inventory do
+				for slot, item in next, inventory.detailed_items, previous_slot do
+					previous_slot = slot
+
+					if filter == nil or filter(item, name, slot) then
+						return name, slot, item
+					end
+				end
+
+				previous_inventory = name
+				previous_slot = nil
+			end
+
+			return nil, nil, nil
+		end
+	end,
 	---Returns an iterator for reach occurance of an item in an inventory.
 	---@param self cctsl.ItemNetwork
 	---@param inventory_name string
@@ -304,6 +341,27 @@ local CLASS = {
 
 		return function()
 			for slot, item in next, inventory.items, previous_slot do
+				previous_slot = slot
+
+				if filter == nil or filter(item, inventory_name, slot) then
+					return slot, item
+				end
+			end
+
+			return nil, nil
+		end
+	end,
+	---Returns an iterator for each occurance of a detailed item in an inventory. This allows for more advanced filtering.
+	---@param self cctsl.ItemNetwork
+	---@param inventory_name string
+	---@param filter cctsl.types.detailed_item_filter?
+	---@return fun(): number?, cc.item_stack_details?
+	iterate_inventory_items_detailed = function(self, inventory_name, filter)
+		local inventory = self.tracked_inventories[inventory_name]
+		local previous_slot = nil
+
+		return function()
+			for slot, item in next, inventory.detailed_items, previous_slot do
 				previous_slot = slot
 
 				if filter == nil or filter(item, inventory_name, slot) then
