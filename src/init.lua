@@ -11,15 +11,16 @@ local ORIGINAL_PATH = package.path
 
 package.path = string.gsub(PATH_FORMAT, "~", LIB_DIR) .. ORIGINAL_PATH
 
-local network_interface = require("network_interface")
+local network_interface = require("networking.interface")
 local batching = require("batching")
 
 local cctsl = {
 	LOCAL_NETWORK_NAME = network_interface.LOCAL_NETWORK_NAME,
 
-	AutoCrafter = require("autocrafter"),
-	ItemNetwork = require("item_network"),
-	FluidNetwork = require("fluid_network"),
+	make_autocrafter = require("autocrafting.autocrafter"),
+
+	make_item_network = require("networking.item_network"),
+	make_fluid_network = require("networking.fluid_network"),
 
 	make_batch_handle = batching.make_batch_handle,
 	batch = batching.batch,

@@ -13,8 +13,9 @@ local default_item_comparator = comparators.quantity_descending
 local batching = require("batching")
 local make_batch_handle = batching.make_batch_handle
 
-local network_interface = require("network_interface")
-local get_inventory, get_item_detail = network_interface.get_inventory, network_interface.get_item_detail
+local interface = require("networking.interface")
+local get_inventory, get_items, get_item_detail, pull_items =
+	interface.get_inventory, interface.get_items, interface.get_item_detail, interface.pull_items
 
 ---An object that tracks inventories and handles inventory syncing, item logistics and querying.
 ---@class cctsl.ItemNetwork
@@ -24,11 +25,11 @@ local CLASS = {
 
 	---Adds an inventory into the network.
 	---@param self cctsl.ItemNetwork
-	---@param inventory_name string name of the peripheral to track
-	track_inventory = function(self, inventory_name)
-		self.tracked_inventories[inventory_name] = {
-			name = inventory_name,
-			remote = get_inventory(inventory_name),
+	---@param inventory_id string name of the peripheral to track
+	track_inventory = function(self, inventory_id)
+		self.tracked_inventories[inventory_id] = {
+			name = inventory_id,
+			remote = get_inventory(inventory_id),
 			items = {},
 			detailed_items = {},
 			slot_count = 0,
@@ -36,10 +37,10 @@ local CLASS = {
 	end,
 	---Adds multiple inventories to the network at once.
 	---@param self cctsl.ItemNetwork
-	---@param inventory_names string[] names of peripherals to track
+	---@param inventory_ids string[] names of peripherals to track
 	---@see cctsl.ItemNetwork.add_inventory
-	track_inventories = function(self, inventory_names)
-		for _, inv_name in next, inventory_names do
+	track_inventories = function(self, inventory_ids)
+		for _, inv_name in next, inventory_ids do
 			self.tracked_inventories[inv_name] = {
 				name = inv_name,
 				remote = get_inventory(inv_name),
@@ -51,15 +52,15 @@ local CLASS = {
 	end,
 	---Removes an inventory from the network.
 	---@param self cctsl.ItemNetwork
-	---@param inventory_name string name of the peripheral to stop tracking
-	untrack_inventory = function(self, inventory_name)
-		self.tracked_inventories[inventory_name] = nil
+	---@param inventory_id string name of the peripheral to stop tracking
+	untrack_inventory = function(self, inventory_id)
+		self.tracked_inventories[inventory_id] = nil
 	end,
 	---Removes multiple inventories from the network at once.
 	---@param self cctsl.ItemNetwork
-	---@param inventory_names string[] names of peripherals to stop tracking
-	untrack_inventories = function(self, inventory_names)
-		for _, inv_name in next, inventory_names do
+	---@param inventory_id string[] names of peripherals to stop tracking
+	untrack_inventories = function(self, inventory_id)
+		for _, inv_name in next, inventory_id do
 			self.tracked_inventories[inv_name] = nil
 		end
 	end,
@@ -102,15 +103,15 @@ local CLASS = {
 	---Use [`sync_all`](lua://cctsl.ItemNetwork.sync_all) to sync all tracked inventories.<br/>
 	---Use [`sync_inventory`](lua://cctsl.ItemNetwork.sync_inventory) to sync one inventory.
 	---@param self cctsl.ItemNetwork
-	---@param inventory_names string[]
-	sync_inventories = function(self, inventory_names)
+	---@param inventory_ids string[]
+	sync_inventories = function(self, inventory_ids)
 		local sync_tasks = {}
 
-		for _, name in next, inventory_names do
-			local inventory = self.tracked_inventories[name]
+		for _, id in ipairs(inventory_ids) do
+			local inventory = self.tracked_inventories[id]
 
 			if inventory == nil then
-				error(UNKNOWN_INVENTORY:format(name))
+				error(UNKNOWN_INVENTORY:format(id))
 			end
 
 			local remote = inventory.remote
@@ -248,7 +249,7 @@ local CLASS = {
 		local sorted_output = {}
 
 		for name, count in next, self:get_item_counts(filter) do
-			table.insert(sorted_output, { name = name, count = count })
+			table.insert(sorted_output, { name = name, quantity = count })
 		end
 
 		table.sort(sorted_output, comparator or default_item_comparator)
@@ -276,17 +277,17 @@ local CLASS = {
 		local previous_slot = nil
 
 		return function()
-			for inv_name, inv in next, self.tracked_inventories, previous_inventory do
-				for slot, item in next, inv.items, previous_slot do
+			for inventory_id, inventory in next, self.tracked_inventories, previous_inventory do
+				for slot, stack in next, inventory.items, previous_slot do
 					previous_slot = slot
 
-					if filter == nil or filter(item, inv_name, slot) then
-						return inv_name, slot, item
+					if filter == nil or filter(stack, inventory_id, slot) then
+						return inventory_id, slot, stack
 					end
 				end
 
 				-- advancing to next inventory
-				previous_inventory = inv_name
+				previous_inventory = inventory_id
 				previous_slot = nil -- reset slot
 			end
 
@@ -315,11 +316,11 @@ local CLASS = {
 
 		return function()
 			for name, inventory in next, self.tracked_inventories, previous_inventory do
-				for slot, item in next, inventory.detailed_items, previous_slot do
+				for slot, stack in next, inventory.detailed_items, previous_slot do
 					previous_slot = slot
 
-					if filter == nil or filter(item, name, slot) then
-						return name, slot, item
+					if filter == nil or filter(stack, name, slot) then
+						return name, slot, stack
 					end
 				end
 
@@ -332,19 +333,19 @@ local CLASS = {
 	end,
 	---Returns an iterator for reach occurance of an item in an inventory.
 	---@param self cctsl.ItemNetwork
-	---@param inventory_name string
+	---@param inventory_id string
 	---@param filter cctsl.types.item_filter?
 	---@return fun(): number?, cc.basic_item_stack_details?
-	iterate_inventory_items = function(self, inventory_name, filter)
-		local inventory = self.tracked_inventories[inventory_name]
+	iterate_inventory_items = function(self, inventory_id, filter)
+		local inventory = self.tracked_inventories[inventory_id]
 		local previous_slot = nil
 
 		return function()
-			for slot, item in next, inventory.items, previous_slot do
+			for slot, stack in next, inventory.items, previous_slot do
 				previous_slot = slot
 
-				if filter == nil or filter(item, inventory_name, slot) then
-					return slot, item
+				if filter == nil or filter(stack, inventory_id, slot) then
+					return slot, stack
 				end
 			end
 
@@ -353,24 +354,149 @@ local CLASS = {
 	end,
 	---Returns an iterator for each occurance of a detailed item in an inventory. This allows for more advanced filtering.
 	---@param self cctsl.ItemNetwork
-	---@param inventory_name string
+	---@param inventory_id string
 	---@param filter cctsl.types.detailed_item_filter?
 	---@return fun(): number?, cc.item_stack_details?
-	iterate_inventory_items_detailed = function(self, inventory_name, filter)
-		local inventory = self.tracked_inventories[inventory_name]
+	iterate_inventory_items_detailed = function(self, inventory_id, filter)
+		local inventory = self.tracked_inventories[inventory_id]
 		local previous_slot = nil
 
 		return function()
-			for slot, item in next, inventory.detailed_items, previous_slot do
+			for slot, stack in next, inventory.detailed_items, previous_slot do
 				previous_slot = slot
 
-				if filter == nil or filter(item, inventory_name, slot) then
-					return slot, item
+				if filter == nil or filter(stack, inventory_id, slot) then
+					return slot, stack
 				end
 			end
 
 			return nil, nil
 		end
+	end,
+	---Returns a list of inventories that contain an item stack that matches the filter.
+	---@param self cctsl.ItemNetwork
+	---@param filter cctsl.types.item_filter?
+	---@return string[]
+	get_inventories_with_item = function(self, filter)
+		local inventory_ids = {}
+
+		for id, inventory in next, self.tracked_inventories do
+			for slot, stack in next, inventory.items do
+				if filter == nil or filter(stack, id, slot) then
+					table.insert(inventory_ids, id)
+					break
+				end
+			end
+		end
+
+		return inventory_ids
+	end,
+
+	--------- LOGISTICS METHODS ---------
+
+	---Exports items from the network into the specified inventory.
+	---@param self cctsl.ItemNetwork
+	---@param to_inventory string
+	---@param filter cctsl.types.item_filter?
+	---@param amount number
+	---@param to_slot number?
+	---@return number total_transferred
+	export_to = function(self, to_inventory, filter, amount, to_slot)
+		local estimate_total_transferred = 0
+
+		local handle = make_batch_handle()
+
+		for inventory, slot, stack in self:iterate_all_items(filter) do
+			local remaining_count = amount - estimate_total_transferred
+			local should_push_amount = math.min(stack.count, remaining_count)
+
+			estimate_total_transferred = estimate_total_transferred + should_push_amount
+
+			handle:push_items(inventory, slot, to_inventory, should_push_amount, to_slot)
+
+			if estimate_total_transferred >= amount then
+				break
+			end
+		end
+
+		local results = handle:dispatch()
+
+		local sum = 0
+
+		for _, operation_result in ipairs(results) do
+			sum = sum + operation_result.value
+		end
+
+		return sum
+	end,
+	---Imports items from an external inventory into the network.
+	---@param self cctsl.ItemNetwork
+	---@param from_inventory string
+	---@param filter cctsl.types.item_filter?
+	---@param amount number?
+	---@return number total_transferred
+	import_from_inventory = function(self, from_inventory, filter, amount)
+		local actual_amount = amount or math.huge
+
+		local handle = make_batch_handle()
+
+		local actual_total_transferred = 0
+		local estimate_total_transferred = 0
+
+		local item_stacks = get_items(from_inventory)
+
+		for inventory_id in next, self.tracked_inventories do
+			estimate_total_transferred = actual_total_transferred
+
+			for slot, stack in next, item_stacks do
+				if filter == nil or filter(stack, from_inventory, slot) then
+					local remaining_count = actual_amount - estimate_total_transferred
+					local should_pull_amount = math.min(stack.count, remaining_count)
+					estimate_total_transferred = estimate_total_transferred + should_pull_amount
+
+					handle:pull_items(from_inventory, slot, inventory_id, should_pull_amount)
+				end
+			end
+
+			for _, operation_result in ipairs(handle:dispatch()) do
+				actual_total_transferred = actual_total_transferred + operation_result.value
+			end
+
+			if actual_total_transferred >= actual_amount then
+				break
+			end
+		end
+
+		return actual_total_transferred
+	end,
+	---Imports items from the specified external inventory and slot into the network.
+	---@param self cctsl.ItemNetwork
+	---@param from_inventory string
+	---@param from_slot number
+	---@param amount number?
+	import_from_slot = function(self, from_inventory, from_slot, amount)
+		local actual_amount = amount or math.huge
+
+		local slot_stack = get_item_detail(from_inventory, from_slot)
+
+		if slot_stack == nil then
+			return 0
+		end
+
+		local actual_total_transferred = 0
+
+		for inventory_id in next, self.tracked_inventories do
+			local should_pull_amount = math.min(slot_stack.count, actual_amount - actual_total_transferred)
+
+			actual_total_transferred = actual_total_transferred
+				+ pull_items(from_inventory, from_slot, inventory_id, should_pull_amount)
+
+			if actual_total_transferred >= actual_amount then
+				break
+			end
+		end
+
+		return actual_total_transferred
 	end,
 }
 local METATABLE = { __index = CLASS }
@@ -378,7 +504,7 @@ local METATABLE = { __index = CLASS }
 ---Constructs a new `ItemNetwork`, optionally with some initial inventories.
 ---@param initial_inventories? string[]
 ---@return cctsl.ItemNetwork
-local function ItemNetwork(initial_inventories)
+local function make_item_network(initial_inventories)
 	local new_storagesystem = setmetatable({
 		tracked_inventories = {},
 	}, METATABLE)
@@ -390,4 +516,4 @@ local function ItemNetwork(initial_inventories)
 	return new_storagesystem
 end
 
-return ItemNetwork
+return make_item_network

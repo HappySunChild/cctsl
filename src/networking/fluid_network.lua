@@ -8,8 +8,8 @@ local UNKNOWN_TANK = 'Unable to find tank "%s", is it being tacked?'
 local comparators = require("comparators")
 local default_fluid_comparator = comparators.quantity_descending
 
-local network_interface = require("network_interface")
-local get_tank = network_interface.get_tank
+local interface = require("networking.interface")
+local get_tank = interface.get_tank
 
 ---@class cctsl.FluidNetwork
 ---@field tracked_tanks table<string, cctsl.types.FluidTank>
@@ -200,7 +200,7 @@ local METATABLE = { __index = CLASS }
 ---Constructs a new FluidNetwork, optionally with some initial tanks.
 ---@param initial_tanks string[]?
 ---@return cctsl.FluidNetwork
-local function FluidNetwork(initial_tanks)
+local function make_fluid_network(initial_tanks)
 	local new_fluidnetwork = setmetatable({
 		tracked_tanks = {},
 	}, METATABLE)
@@ -212,4 +212,4 @@ local function FluidNetwork(initial_tanks)
 	return new_fluidnetwork
 end
 
-return FluidNetwork
+return make_fluid_network

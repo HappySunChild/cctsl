@@ -15,14 +15,10 @@
 -- chunking is used to try to avoid hitting this limit. (bad things occur when you do!)
 local DISPATCH_CHUNK_SIZE = 236
 
-local network_interface = require("network_interface")
+local interface = require("networking.interface")
 local pull_items, push_items, get_size, get_items, get_item_detail =
-	network_interface.pull_items,
-	network_interface.push_items,
-	network_interface.get_size,
-	network_interface.get_items,
-	network_interface.get_item_detail
-local pull_fluid, push_fluid = network_interface.pull_fluid, network_interface.push_fluid
+	interface.pull_items, interface.push_items, interface.get_size, interface.get_items, interface.get_item_detail
+local pull_fluid, push_fluid = interface.pull_fluid, interface.push_fluid
 
 ---@class cctsl.BatchHandle
 ---@field queue_size number

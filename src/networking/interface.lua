@@ -4,6 +4,32 @@ local INVALID_TANK = 'Peripheral "%s" is not a valid tank!'
 
 local LOCAL_NETWORK_NAME = assert(peripheral.find("modem")).getNameLocal()
 
+local IS_TURTLE = turtle ~= nil
+
+---@type cc.peripheral.inventory
+local TURTLE_COMPAT = {
+	---@return table<number, cc.basic_item_stack_details?>
+	list = function()
+		local items = {}
+
+		for slot = 1, 16 do
+			items[slot] = turtle.getItemDetail(slot)
+		end
+
+		return items
+	end,
+	---@return number
+	size = function()
+		return 16
+	end,
+	---@param slot number
+	---@return number
+	getItemLimit = function(slot)
+		return turtle.getItemSpace(slot) + turtle.getItemCount(slot)
+	end,
+	getItemDetail = turtle.getItemDetail,
+}
+
 -------- INVENTORY METHODS --------
 
 ---Pushes items from an inventory to another.
@@ -36,6 +62,10 @@ end
 ---@param inventory string
 ---@return number slot_count
 local function get_size(inventory)
+	if IS_TURTLE and inventory == LOCAL_NETWORK_NAME then
+		return TURTLE_COMPAT.size()
+	end
+
 	return peripheral.call(inventory, "size")
 end
 
@@ -43,71 +73,41 @@ end
 ---@param inventory string
 ---@return cc.basic_item_stack_details[]
 local function get_items(inventory)
+	if IS_TURTLE and inventory == LOCAL_NETWORK_NAME then
+		return TURTLE_COMPAT.list()
+	end
+
 	return peripheral.call(inventory, "list")
 end
 
 ---Retrieves detailed information about the item in the specified inventory and slot.
 ---@param inventory string
 ---@param slot number
----@return cc.item_stack_details
+---@return cc.item_stack_details?
 local function get_item_detail(inventory, slot)
+	if IS_TURTLE and inventory == LOCAL_NETWORK_NAME then
+		return TURTLE_COMPAT.getItemDetail(slot)
+	end
+
 	return peripheral.call(inventory, "getItemDetail", slot)
 end
 
-local get_inventory ---@type fun(inv_name: string): cc.peripheral.inventory
-
-if turtle ~= nil then
-	---@type cc.peripheral.inventory
-	local TURTLE_COMPAT = {
-		---@return table<number, cc.basic_item_stack_details?>
-		list = function()
-			local items = {}
-
-			for slot = 1, 16 do
-				items[slot] = turtle.getItemDetail(slot)
-			end
-
-			return items
-		end,
-		---@return number
-		size = function()
-			return 16
-		end,
-		---@param slot number
-		---@return number
-		getItemLimit = function(slot)
-			return turtle.getItemSpace(slot) + turtle.getItemCount(slot)
-		end,
-		getItemDetail = turtle.getItemDetail,
-	}
-
-	get_inventory = function(inv_name)
-		if inv_name == LOCAL_NETWORK_NAME then
-			return TURTLE_COMPAT
-		end
-
-		local wrapped_inv = peripheral.wrap(inv_name)
-
-		if wrapped_inv == nil then
-			error(UNKNOWN_PERIPHERAL:format(inv_name), 2)
-		elseif wrapped_inv.list == nil or wrapped_inv.size == nil then
-			error(INVALID_INVENTORY:format(inv_name), 2)
-		end
-
-		return wrapped_inv
+---@param inv_name string
+---@return cc.peripheral.inventory
+local function get_inventory(inv_name)
+	if IS_TURTLE and inv_name == LOCAL_NETWORK_NAME then
+		return TURTLE_COMPAT
 	end
-else
-	get_inventory = function(inv_name)
-		local wrapped_inv = peripheral.wrap(inv_name)
 
-		if wrapped_inv == nil then
-			error(UNKNOWN_PERIPHERAL:format(inv_name), 2)
-		elseif wrapped_inv.list == nil or wrapped_inv.size == nil then
-			error(INVALID_INVENTORY:format(inv_name), 2)
-		end
+	local wrapped_inv = peripheral.wrap(inv_name)
 
-		return wrapped_inv
+	if wrapped_inv == nil then
+		error(UNKNOWN_PERIPHERAL:format(inv_name), 2)
+	elseif wrapped_inv.list == nil or wrapped_inv.size == nil then
+		error(INVALID_INVENTORY:format(inv_name), 2)
 	end
+
+	return wrapped_inv
 end
 
 -------- TANK METHODS --------
